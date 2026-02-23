@@ -1,0 +1,132 @@
+
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Smart Home Dashboard</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 16px; }
+    .card { border: 1px solid #ddd; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    button { padding: 14px 10px; border-radius: 12px; border: 1px solid #ccc; background: #f7f7f7; font-size: 16px; }
+    button:active { transform: scale(0.99); }
+    .ok { color: #0a7; font-weight: 700; }
+    .bad { color: #c00; font-weight: 700; }
+    pre { white-space: pre-wrap; word-break: break-word; margin: 0; }
+    input { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #ccc; }
+  </style>
+</head>
+
+<body>
+  <h2>Smart Home Control</h2>
+
+  <div class="card">
+    <div>MQTT: <span id="state" class="bad">DISCONNECTED</span></div>
+    <div style="margin-top:10px">
+      <label>HiveMQ Password</label>
+      <input id="pass" type="password" placeholder="Paste your HiveMQ password here" />
+      <button style="margin-top:10px; width:100%" onclick="connect()">Connect</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Controls</h3>
+    <div class="grid">
+      <button onclick="sendCmd('AUTO')">AUTO</button>
+      <button onclick="sendCmd('MANUAL')">MANUAL</button>
+      <button onclick="sendCmd('SILENT')">SILENT</button>
+
+      <button onclick="sendCmd('FAN_ON')">FAN ON</button>
+      <button onclick="sendCmd('FAN_OFF')">FAN OFF</button>
+      <button onclick="sendCmd('LIGHT_ON')">LIGHT ON</button>
+
+      <button onclick="sendCmd('LIGHT_OFF')">LIGHT OFF</button>
+      <button onclick="sendCmd('STATUS')">STATUS</button>
+      <button onclick="clearLog()">CLEAR</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Live Status</h3>
+    <pre id="status">No data yet</pre>
+  </div>
+
+  <div class="card">
+    <h3>Alerts</h3>
+    <pre id="alerts">None</pre>
+  </div>
+
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script>
+    const HOST = "wss://smarthome-f9eee3ae.a03.euc1.aws.hivemq.cloud:8884/mqtt";
+    const USER = "SmartHome";
+
+    const TOPIC_CMD    = "smarthome/cmd";
+    const TOPIC_STATUS = "smarthome/status";
+    const TOPIC_ALERT  = "smarthome/alert";
+
+    let client = null;
+
+    function setState(ok, msg) {
+      const el = document.getElementById("state");
+      el.textContent = msg;
+      el.className = ok ? "ok" : "bad";
+    }
+
+    function connect() {
+      const password = document.getElementById("pass").value.trim();
+      if (!password) {
+        alert("Enter your HiveMQ password first.");
+        return;
+      }
+
+      if (client) {
+        try { client.end(true); } catch(e) {}
+        client = null;
+      }
+
+      setState(false, "CONNECTING...");
+
+      client = mqtt.connect(HOST, {
+        username: USER,
+        password,
+        clientId: "web_" + Math.random().toString(16).slice(2),
+        keepalive: 30,
+        reconnectPeriod: 2000
+      });
+
+      client.on("connect", () => {
+        setState(true, "CONNECTED");
+        client.subscribe([TOPIC_STATUS, TOPIC_ALERT], { qos: 0 });
+        sendCmd("STATUS");
+      });
+
+      client.on("reconnect", () => setState(false, "RECONNECTING..."));
+      client.on("close", () => setState(false, "DISCONNECTED"));
+      client.on("error", (e) => setState(false, "ERROR: " + e.message));
+
+      client.on("message", (topic, payload) => {
+        const msg = payload.toString();
+        if (topic === TOPIC_STATUS) document.getElementById("status").textContent = msg;
+        if (topic === TOPIC_ALERT) {
+          const a = document.getElementById("alerts");
+          a.textContent = new Date().toLocaleString() + " -> " + msg + "\n" + a.textContent;
+        }
+      });
+    }
+
+    function sendCmd(cmd) {
+      if (!client || !client.connected) {
+        alert("Not connected to MQTT.");
+        return;
+      }
+      client.publish(TOPIC_CMD, cmd, { qos: 0, retain: false });
+    }
+
+    function clearLog() {
+document.getElementById("alerts").textContent = "None";
+    }
+  </script>
+</body>
+</html>
